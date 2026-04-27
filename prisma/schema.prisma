@@ -1,0 +1,246 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  COMPANY_ADMIN
+  RECRUITER
+}
+
+enum ApplicationStatus {
+  NEW
+  UNDER_REVIEW
+  SHORTLISTED
+  INTERVIEW
+  REJECTED
+  HIRED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          UserRole  @default(RECRUITER)
+  companyId     String?
+  company       Company?  @relation(fields: [companyId], references: [id])
+  accounts      Account[]
+  sessions      Session[]
+  resetTokens   PasswordResetToken[]
+  notesAuthored Note[]    @relation("NoteAuthor")
+  activityLogs  ActivityLog[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model PasswordResetToken {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model Company {
+  id               String            @id @default(cuid())
+  name             String
+  slug             String            @unique
+  industry         String?
+  website          String?
+  users            User[]
+  jobs             Job[]
+  candidates       Candidate[]
+  whatsappMessages WhatsAppMessage[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model Job {
+  id              String                  @id @default(cuid())
+  companyId       String
+  company         Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title           String
+  description     String                  @db.Text
+  requiredSkills  String[]                @default([])
+  salaryMin       Int?
+  salaryMax       Int?
+  currency        String                  @default("USD")
+  location        String?
+  remote          Boolean                 @default(false)
+  experienceMin   Int?
+  experienceMax   Int?
+  status          String                  @default("open")
+  applications    CandidateApplication[]
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+}
+
+model Candidate {
+  id              String                  @id @default(cuid())
+  companyId       String
+  company         Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fullName        String
+  email           String?
+  phone           String?
+  city            String?
+  country         String?
+  headline        String?
+  summary         String?                 @db.Text
+  yearsExperience Int?
+  expectedSalary  Int?
+  applications    CandidateApplication[]
+  resumes         Resume[]
+  skills          CandidateSkill[]
+  experiences     CandidateExperience[]
+  educations      CandidateEducation[]
+  whatsappMessages WhatsAppMessage[]
+  notes           Note[]
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+}
+
+model CandidateApplication {
+  id              String              @id @default(cuid())
+  candidateId     String
+  candidate       Candidate           @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  jobId           String
+  job             Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status          ApplicationStatus   @default(NEW)
+  aiScore         Float?
+  aiSummary       String?             @db.Text
+  strengths       String[]            @default([])
+  missingSkills   String[]            @default([])
+  fitExplanation  String?             @db.Text
+  source          String              @default("whatsapp")
+  appliedAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@unique([candidateId, jobId])
+}
+
+model Resume {
+  id           String    @id @default(cuid())
+  candidateId  String
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  fileName     String
+  mimeType     String?
+  storageUrl   String
+  rawText      String?   @db.Text
+  parsedAt     DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+model CandidateSkill {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  name        String
+  level       Int?
+}
+
+model CandidateExperience {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  company     String
+  title       String
+  startYear   Int?
+  endYear     Int?
+  description String?   @db.Text
+}
+
+model CandidateEducation {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  institution String
+  degree      String?
+  field       String?
+  year        Int?
+}
+
+model WhatsAppMessage {
+  id            String           @id @default(cuid())
+  candidateId   String?
+  candidate     Candidate?       @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  companyId     String
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  waMessageId   String?          @unique
+  direction     MessageDirection @default(INBOUND)
+  body          String           @db.Text
+  attachmentUrl String?
+  attachmentName String?
+  sentAt        DateTime         @default(now())
+  createdAt     DateTime         @default(now())
+}
+
+model Note {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation("NoteAuthor", fields: [authorId], references: [id])
+  body        String    @db.Text
+  createdAt   DateTime  @default(now())
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  companyId String?
+  action    String
+  meta      Json?
+  createdAt DateTime @default(now())
+}
